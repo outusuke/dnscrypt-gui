@@ -33,6 +33,14 @@ Optional:
 
 There is no package yet. Clone the repo and run `dnscrypt_gui.py`.
 
+To add it to the application menu, run:
+
+```
+python3 dnscrypt_gui.py --install
+```
+
+This copies the app to `~/.local/bin/dnscrypt-gui` and writes a menu entry in `~/.local/share/applications`. You can then delete or move the clone. Run `--install` again after an update. `--uninstall` removes both files.
+
 ## Usage
 
 Status starts, stops and restarts the service and tests lookups. Servers and Relays choose resolvers and download signed lists. Settings and Advanced edit the config. Filters edit block, allow, cloaking and forwarding lists. Logs show the service journal.

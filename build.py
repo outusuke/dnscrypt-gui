@@ -25,7 +25,7 @@ SRC = ROOT / "src"
 OUT = ROOT / "dnscrypt_gui.py"
 PRIVILEGED = "87_window_privileged.py"
 GUI_NAMES = {"gi", "Gtk", "Adw", "GLib"}
-ALWAYS = set(dir(builtins)) | {"__name__"}
+ALWAYS = set(dir(builtins)) | {"__name__", "__file__"}
 
 
 def layer(path):

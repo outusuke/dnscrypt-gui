@@ -7,4 +7,8 @@ class App(Adw.Application):
 
 
 if __name__ == "__main__":
+    if "--install" in sys.argv[1:]:
+        sys.exit(install_launcher())
+    if "--uninstall" in sys.argv[1:]:
+        sys.exit(uninstall_launcher())
     sys.exit(App().run(sys.argv))
