@@ -1,0 +1,94 @@
+def parse_resolved(text):
+    sections, cur, last = [], None, None
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        m = re.match(r"Link \d+ \((.+)\)", line)
+        if m or line.strip() == "Global":
+            cur = {"link": m.group(1) if m else None, "servers": [], "domains": [], "default": False}
+            sections.append(cur)
+            last = None
+            continue
+        if cur is None:
+            continue
+        key, sep, val = line.strip().partition(": ")
+        if not sep:
+            if last == "DNS Servers":
+                cur["servers"] += line.split()
+            elif last == "DNS Domain":
+                cur["domains"] += line.split()
+            continue
+        last = key
+        if key == "DNS Servers":
+            cur["servers"] = val.split()
+        elif key == "DNS Domain":
+            cur["domains"] = val.split()
+        elif key == "Default Route":
+            cur["default"] = val == "yes"
+    return sections
+
+
+def is_proxy_addr(addr, hosts):
+    a = addr.split("#")[0]
+    if a.startswith("["):
+        a = a[1:].split("]")[0]
+    elif a.count(":") == 1:
+        a = a.split(":")[0]
+    return a in hosts
+
+
+def link_restore_cmds(links):
+    cmds = []
+    for x in links:
+        link = shlex.quote(x["link"])
+        if x["servers"]:
+            cmds.append(f"resolvectl dns {link} " + " ".join(shlex.quote(a) for a in x["servers"]))
+        if x["domains"]:
+            cmds.append(f"resolvectl domain {link} " + " ".join(shlex.quote(d) for d in x["domains"]))
+        cmds.append(f"resolvectl default-route {link} {'yes' if x['default'] else 'no'}")
+    return cmds
+
+
+def saved_links():
+    try:
+        with open(DNS_DROPIN, encoding="utf-8") as f:
+            m = re.search(r"^# dnscrypt-gui-links: (.*)$", f.read(), re.M)
+        links = json.loads(m.group(1)) if m else []
+    except (OSError, ValueError):
+        return []
+
+    def safe(v):
+        return isinstance(v, str) and re.fullmatch(r"[\w.:%#\[\]~@-]+", v) is not None
+
+    return [x for x in links if isinstance(x, dict) and safe(x.get("link"))
+            and isinstance(x.get("default"), bool)
+            and all(isinstance(x.get(k), list) and all(safe(v) for v in x[k]) for k in ("servers", "domains"))]
+
+def make_entry(name, desc, stamp):
+    s = stamp.strip()
+    try:
+        raw = base64.urlsafe_b64decode(s[7:] + "=" * (-len(s[7:]) % 4))
+        proto, props = raw[0], int.from_bytes(raw[1:9], "little")
+    except (ValueError, IndexError):
+        return None
+    if proto not in PROTOCOLS:
+        return None
+    if PROTOCOLS[proto] in RELAY_PROTOS:
+        props = 0  # relay stamps have no properties field
+    return dict(name=name, desc=desc[:300], proto=PROTOCOLS[proto],
+                dnssec=bool(props & 1), nolog=bool(props & 2), nofilter=bool(props & 4))
+
+
+def parse_resolvers(text):
+    out, name, desc = [], None, []
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("## "):
+            name, desc = s[3:].strip(), []
+        elif s.startswith("sdns://") and name:
+            entry = make_entry(name, " ".join(desc), s)
+            if entry:
+                out.append(entry)
+        elif name and s and not s.startswith("#"):
+            desc.append(s)
+    return out
