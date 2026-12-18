@@ -1,7 +1,7 @@
-def run(cmd, done=None, timeout=300):
+def run(cmd, done=None, timeout=300, stdin=None):
     def work():
         try:
-            p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout)
             rc, out = p.returncode, (p.stdout + p.stderr).strip()
         except (OSError, subprocess.TimeoutExpired) as e:
             rc, out = 1, str(e)

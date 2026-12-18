@@ -2,9 +2,6 @@
         snapshot = [{k: x[k] for k in ("link", "servers", "domains", "default")} for x in self.hijack]
         conf = (f"[Resolve]\nDNS=\nDNS={self.system_dns_target()}\nDomains=~.\nDNSOverTLS=no\nFallbackDNS=\n"
                 f"# dnscrypt-gui-links: {json.dumps(snapshot)}\n")
-        fd, tmp = tempfile.mkstemp(suffix=".conf")
-        with os.fdopen(fd, "w") as f:
-            f.write(conf)
         link_cmds = []
         for x in self.hijack:
             link = shlex.quote(x["link"])
@@ -18,9 +15,10 @@
         # restarting resolved drops runtime link settings, so links are adjusted afterwards
         dropin = shlex.quote(DNS_DROPIN)
         script = "\n".join([
-            f"install -d -m 755 {shlex.quote(os.path.dirname(DNS_DROPIN))} && "
-            f"install -m 644 {shlex.quote(tmp)} {dropin} && "
-            "systemctl restart systemd-resolved || exit 1",
+            f"d={shlex.quote(os.path.dirname(DNS_DROPIN))}",
+            'install -d -m 755 "$d" && t=$(mktemp "$d/.tmp.XXXXXX") || exit 1',
+            f'if cat > "$t" && chmod 644 "$t" && mv -f "$t" {dropin} && systemctl restart systemd-resolved; '
+            'then :; else rm -f "$t"; exit 1; fi',
             "sleep 1", *[f"{c} || true" for c in link_cmds],
             "ok=0",
             "for i in 1 2 3 4 5; do getent ahosts example.com >/dev/null 2>&1 && ok=1 && break; sleep 2; done",
@@ -31,7 +29,6 @@
             "fi"])
 
         def finished(rc, out):
-            os.unlink(tmp)
             if rc == 3:
                 self.toast("Lookups failed after the change, so your previous DNS settings were put back")
             elif rc:
@@ -40,7 +37,7 @@
                 self.toast("System DNS now goes through dnscrypt-proxy", "Undo", self.restore_system_dns)
             self.refresh_status()
 
-        run(["pkexec", "sh", "-c", script], finished)
+        run(["pkexec", "sh", "-c", script], finished, stdin=conf)
 
     def restore_system_dns(self):
         def done(rc, out):
@@ -113,14 +110,8 @@
 
         run(["pkexec", "sh", "-c", script, "sh", self.config_path, SERVICE], done)
     def priv_write(self, path, text, done, backup):
-        fd, tmp = tempfile.mkstemp(suffix=".tmp")
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
-        script = ('if [ "$3" = 1 ]; then cp -f "$1" "$1.bak" 2>/dev/null; fi; '
-                  'install -m 644 "$2" "$1" && systemctl restart "$4"')
-
-        def finished(rc, out):
-            os.unlink(tmp)
-            done(rc, out)
-
-        run(["pkexec", "sh", "-c", script, "sh", path, tmp, "1" if backup else "0", SERVICE], finished)
+        script = ('f=$1; if [ "$2" = 1 ] && [ -e "$f" ]; then cp -f --remove-destination "$f" "$f.bak" || exit 1; fi; '
+                  't=$(mktemp "$f.XXXXXX") || exit 1; '
+                  'if cat > "$t" && chmod 644 "$t" && mv -f "$t" "$f" && systemctl restart "$3"; '
+                  'then :; else rm -f "$t"; exit 1; fi')
+        run(["pkexec", "sh", "-c", script, "sh", path, "1" if backup else "0", SERVICE], done, stdin=text)
