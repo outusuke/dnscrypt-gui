@@ -281,7 +281,7 @@ class VerifyUnavailable(Exception):
 
 def _b64(text):
     text = text.strip()
-    return base64.b64decode(text + "=" * (-len(text) % 4))
+    return base64.b64decode(text + "=" * (-len(text) % 4), validate=True)
 
 
 def parse_minisign_key(key):
@@ -1497,7 +1497,7 @@ class Window(Adw.ApplicationWindow):
         out = []
         for name, src in self.cfg.get("sources", {}).items():
             urls = src.get("urls") or ([src["url"]] if src.get("url") else [])
-            urls = [u for u in urls if u.startswith(("https://", "http://"))]
+            urls = [u for u in urls if u.startswith("https://")]
             key = src.get("minisign_key")
             cache_file = os.path.basename(src.get("cache_file", ""))
             if urls and key and cache_file:

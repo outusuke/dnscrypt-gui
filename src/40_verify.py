@@ -8,7 +8,7 @@ class VerifyUnavailable(Exception):
 
 def _b64(text):
     text = text.strip()
-    return base64.b64decode(text + "=" * (-len(text) % 4))
+    return base64.b64decode(text + "=" * (-len(text) % 4), validate=True)
 
 
 def parse_minisign_key(key):

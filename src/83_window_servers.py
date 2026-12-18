@@ -357,7 +357,7 @@
         out = []
         for name, src in self.cfg.get("sources", {}).items():
             urls = src.get("urls") or ([src["url"]] if src.get("url") else [])
-            urls = [u for u in urls if u.startswith(("https://", "http://"))]
+            urls = [u for u in urls if u.startswith("https://")]
             key = src.get("minisign_key")
             cache_file = os.path.basename(src.get("cache_file", ""))
             if urls and key and cache_file:
