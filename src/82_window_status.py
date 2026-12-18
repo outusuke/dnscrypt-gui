@@ -101,12 +101,24 @@
 
     def system_dns_target(self):
         host, port = self.listen_target()
+        try:
+            ip = ipaddress.ip_address(host)
+            port = str(int(port))
+            if not 0 < int(port) < 65536 or getattr(ip, "scope_id", None):
+                return None
+        except ValueError:
+            return None
+        host = str(ip)
         if port == "53":
             return host
         return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
     def confirm_system_dns(self):
-        lines = [f"All lookups on this computer will go to dnscrypt-proxy ({self.system_dns_target()}).",
+        target = self.system_dns_target()
+        if not target:
+            self.toast("The listen address has to be a plain IP and port to use it for system DNS")
+            return
+        lines = [f"All lookups on this computer will go to dnscrypt-proxy ({target}).",
                  "DNS servers set in systemd-resolved are replaced, and DNS-over-TLS is turned off for the "
                  "local hop only."]
         if self.hijack:

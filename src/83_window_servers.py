@@ -141,7 +141,8 @@
             names = [by_file[f] for f in files if f in by_file]
             known = set(CACHE_DIRS) | {os.path.dirname(src["cache_file"]) for src in sources.values()
                                        if os.path.isabs(src.get("cache_file", ""))}
-            missing = sorted({d for d in map(os.path.dirname, paths) if d in known and not os.path.isdir(d)})
+            missing = sorted({d for d in map(os.path.dirname, paths) if d in known and os.path.normpath(d) == d
+                       and d.startswith(("/var/cache/", "/var/lib/")) and not os.path.isdir(d)})
             if (files, names, missing) != (self.cache_files, self.cache_names, self.cache_missing):
                 self.cache_files, self.cache_names, self.cache_missing = files, names, missing
                 self.update_warnings()

@@ -1,6 +1,9 @@
     def run_system_dns(self):
+        target = self.system_dns_target()
+        if not target:
+            return
         snapshot = [{k: x[k] for k in ("link", "servers", "domains", "default")} for x in self.hijack]
-        conf = (f"[Resolve]\nDNS=\nDNS={self.system_dns_target()}\nDomains=~.\nDNSOverTLS=no\nFallbackDNS=\n"
+        conf = (f"[Resolve]\nDNS=\nDNS={target}\nDomains=~.\nDNSOverTLS=no\nFallbackDNS=\n"
                 f"# dnscrypt-gui-links: {json.dumps(snapshot)}\n")
         link_cmds = []
         for x in self.hijack:

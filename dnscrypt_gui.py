@@ -4,6 +4,7 @@ import base64
 import glob
 import hashlib
 import importlib
+import ipaddress
 import json
 import os
 import re
@@ -91,13 +92,13 @@ def toml_list(items):
 
 def set_key(text, key, literal):
     line = f"{key} = {literal}"
-    for pattern in (rf"^{re.escape(key)}\s*=.*$", rf"^#\s*{re.escape(key)}\s*=.*$"):
-        rx = re.compile(pattern, re.M)
-        if rx.search(text):
-            return rx.sub(lambda m: line, text, count=1)
-    # top-level keys have to precede the first [section]
     m = re.search(r"^\[", text, re.M)
     idx = m.start() if m else len(text)
+    for pattern in (rf"^{re.escape(key)}\s*=.*$", rf"^#\s*{re.escape(key)}\s*=.*$"):
+        rx = re.compile(pattern, re.M)
+        if rx.search(text[:idx]):
+            return rx.sub(lambda m: line, text[:idx], count=1) + text[idx:]
+    # top-level keys have to precede the first [section]
     if idx == len(text) and text and not text.endswith("\n"):
         text += "\n"
         idx += 1
@@ -947,12 +948,24 @@ class Window(Adw.ApplicationWindow):
 
     def system_dns_target(self):
         host, port = self.listen_target()
+        try:
+            ip = ipaddress.ip_address(host)
+            port = str(int(port))
+            if not 0 < int(port) < 65536 or getattr(ip, "scope_id", None):
+                return None
+        except ValueError:
+            return None
+        host = str(ip)
         if port == "53":
             return host
         return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
     def confirm_system_dns(self):
-        lines = [f"All lookups on this computer will go to dnscrypt-proxy ({self.system_dns_target()}).",
+        target = self.system_dns_target()
+        if not target:
+            self.toast("The listen address has to be a plain IP and port to use it for system DNS")
+            return
+        lines = [f"All lookups on this computer will go to dnscrypt-proxy ({target}).",
                  "DNS servers set in systemd-resolved are replaced, and DNS-over-TLS is turned off for the "
                  "local hop only."]
         if self.hijack:
@@ -1268,7 +1281,8 @@ class Window(Adw.ApplicationWindow):
             names = [by_file[f] for f in files if f in by_file]
             known = set(CACHE_DIRS) | {os.path.dirname(src["cache_file"]) for src in sources.values()
                                        if os.path.isabs(src.get("cache_file", ""))}
-            missing = sorted({d for d in map(os.path.dirname, paths) if d in known and not os.path.isdir(d)})
+            missing = sorted({d for d in map(os.path.dirname, paths) if d in known and os.path.normpath(d) == d
+                       and d.startswith(("/var/cache/", "/var/lib/")) and not os.path.isdir(d)})
             if (files, names, missing) != (self.cache_files, self.cache_names, self.cache_missing):
                 self.cache_files, self.cache_names, self.cache_missing = files, names, missing
                 self.update_warnings()
@@ -1972,8 +1986,11 @@ class Window(Adw.ApplicationWindow):
         after(2500, check)
 
     def run_system_dns(self):
+        target = self.system_dns_target()
+        if not target:
+            return
         snapshot = [{k: x[k] for k in ("link", "servers", "domains", "default")} for x in self.hijack]
-        conf = (f"[Resolve]\nDNS=\nDNS={self.system_dns_target()}\nDomains=~.\nDNSOverTLS=no\nFallbackDNS=\n"
+        conf = (f"[Resolve]\nDNS=\nDNS={target}\nDomains=~.\nDNSOverTLS=no\nFallbackDNS=\n"
                 f"# dnscrypt-gui-links: {json.dumps(snapshot)}\n")
         link_cmds = []
         for x in self.hijack:

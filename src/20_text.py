@@ -10,13 +10,13 @@ def toml_list(items):
 
 def set_key(text, key, literal):
     line = f"{key} = {literal}"
-    for pattern in (rf"^{re.escape(key)}\s*=.*$", rf"^#\s*{re.escape(key)}\s*=.*$"):
-        rx = re.compile(pattern, re.M)
-        if rx.search(text):
-            return rx.sub(lambda m: line, text, count=1)
-    # top-level keys have to precede the first [section]
     m = re.search(r"^\[", text, re.M)
     idx = m.start() if m else len(text)
+    for pattern in (rf"^{re.escape(key)}\s*=.*$", rf"^#\s*{re.escape(key)}\s*=.*$"):
+        rx = re.compile(pattern, re.M)
+        if rx.search(text[:idx]):
+            return rx.sub(lambda m: line, text[:idx], count=1) + text[idx:]
+    # top-level keys have to precede the first [section]
     if idx == len(text) and text and not text.endswith("\n"):
         text += "\n"
         idx += 1
