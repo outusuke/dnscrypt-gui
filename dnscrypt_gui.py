@@ -668,7 +668,8 @@ def build_groups():
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title=APP_NAME, default_width=960, default_height=740)
+        super().__init__(application=app, title=APP_NAME, default_width=1200, default_height=740)
+        self.set_size_request(480, 400)
         self.config_path = find_config()
         self.config_text = ""
         self.cfg = {}
@@ -700,7 +701,8 @@ class Window(Adw.ApplicationWindow):
         self.banner.connect("button-clicked", lambda _b: self.banner_action and self.banner_action())
 
         header = Adw.HeaderBar()
-        header.set_title_widget(Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE))
+        switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
+        header.set_title_widget(switcher)
         reload_btn = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Reload config from disk")
         reload_btn.connect("clicked", lambda _b: self.reload())
         header.pack_start(reload_btn)
@@ -729,8 +731,17 @@ class Window(Adw.ApplicationWindow):
 
         view = Adw.ToolbarView()
         view.add_top_bar(header)
-        view.add_top_bar(self.banner)
-        view.set_content(self.stack)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.stack.set_vexpand(True)
+        body.append(self.banner)
+        body.append(self.stack)
+        view.set_content(body)
+        switcher_bar = Adw.ViewSwitcherBar(stack=self.stack)
+        view.add_bottom_bar(switcher_bar)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1140sp"))
+        narrow.add_setter(switcher, "visible", False)
+        narrow.add_setter(switcher_bar, "reveal", True)
+        self.add_breakpoint(narrow)
         self.toasts.set_child(view)
         self.set_content(self.toasts)
         self.connect("close-request", self.on_close_request)
