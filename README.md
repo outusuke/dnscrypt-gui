@@ -43,7 +43,7 @@ This copies the app to `~/.local/bin/dnscrypt-gui` and writes a menu entry in `~
 
 ## Usage
 
-Status starts, stops and restarts the service and tests lookups. Servers and Relays choose resolvers and download signed lists. Settings and Advanced edit the config. Filters edit block, allow, cloaking and forwarding lists. Logs show the service journal.
+Status starts, stops and restarts the service and tests lookups. Servers and Relays choose resolvers and download signed lists. Settings and Advanced edit the config. Filters edit block, allow, cloaking and forwarding lists. Logs show the service journal, and can list every DNS query once you turn the query log on.
 
 ## Security
 

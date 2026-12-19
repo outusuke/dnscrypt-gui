@@ -91,3 +91,18 @@ def remove_sources(text, names):
         rx = re.compile(rf"^[ \t]*\[sources\.(?:{n}|'{n}'|\"{n}\")\][^\n]*\n(?:(?![ \t]*\[)[^\n]*\n)*", re.M)
         text = rx.sub("", text, count=1)
     return text
+
+
+def set_section_key(text, section, key, literal):
+    line = f"{key} = {literal}"
+    sec = re.search(rf"^\[{re.escape(section)}\][^\n]*(\n|$)", text, re.M)
+    if not sec:
+        return text.rstrip("\n") + f"\n\n[{section}]\n{line}\n"
+    nxt = re.compile(r"^\[", re.M).search(text, sec.end())
+    end = nxt.start() if nxt else len(text)
+    for pattern in (rf"^{re.escape(key)}\s*=.*$", rf"^#\s*{re.escape(key)}\s*=.*$"):
+        m = re.compile(pattern, re.M).search(text, sec.end(), end)
+        if m:
+            return text[:m.start()] + line + text[m.end():]
+    head = sec.group(0) if sec.group(0).endswith("\n") else sec.group(0) + "\n"
+    return text[:sec.start()] + head + line + "\n" + text[sec.end():]

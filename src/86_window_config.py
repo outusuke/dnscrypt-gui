@@ -56,6 +56,7 @@
         self.loading = False
         self.clear_dirty()
         self.update_warnings()
+        self.refresh_queries(True)
 
     def pending_text(self):
         text = self.config_text

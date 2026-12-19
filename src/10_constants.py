@@ -50,3 +50,12 @@ RULES = [
     ("Forwarding rules", "forwarding-rules.txt", "", "forwarding_rules",
      "Send a domain to specific servers: domain  server[,server], e.g. corp.example 10.0.0.1"),
 ]
+
+QUERY_LOG_FILE = "/var/log/dnscrypt-proxy/query.log"
+QUERY_TAIL = 2000
+QUERY_ROWS = 300
+QUERY_BLOCKED = {"REJECT", "DROP"}
+QUERY_FAILED = {"SERVFAIL", "NETWORK_ERROR", "SERVER_TIMEOUT", "RESPONSE_ERROR", "PARSE_ERROR", "NOT_READY"}
+QUERY_RESULTS = {"PASS": "Answered", "FORWARD": "Forwarded", "REJECT": "Blocked", "DROP": "Blocked",
+                 "SYNTH": "Local answer", "CLOAK": "Cloaked", "NXDOMAIN": "No such name",
+                 "SERVER_TIMEOUT": "Timed out"}

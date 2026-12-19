@@ -174,3 +174,4 @@
     def on_page_changed(self, *_):
         if self.stack.get_visible_child_name() == "logs":
             self.refresh_logs()
+            self.refresh_queries(True)

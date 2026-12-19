@@ -1,4 +1,4 @@
-    def build_logs(self):
+    def build_service_log(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         for m in ("top", "bottom", "start", "end"):
             getattr(box, f"set_margin_{m}")(12)
@@ -73,8 +73,12 @@
         GLib.idle_add(restore)
 
     def follow_tick(self):
-        if self.follow.get_active() and self.stack.get_visible_child_name() == "logs":
-            self.refresh_logs()
+        if self.stack.get_visible_child_name() == "logs":
+            if self.log_modes.get_visible_child_name() == "queries":
+                if self.q_live.get_active():
+                    self.refresh_queries()
+            elif self.follow.get_active():
+                self.refresh_logs()
         return True
 
     def build_raw(self):

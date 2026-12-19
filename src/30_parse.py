@@ -92,3 +92,24 @@ def parse_resolvers(text):
         elif name and s and not s.startswith("#"):
             desc.append(s)
     return out
+
+
+def parse_query_log(lines):
+    out = []
+    for line in lines:
+        f = line.rstrip("\n").split("\t")
+        if f[0].startswith("time:"):
+            kv = dict(p.split(":", 1) for p in f if ":" in p)
+            try:
+                when = time.strftime("[%Y-%m-%d %H:%M:%S]", time.localtime(int(kv["time"])))
+            except (KeyError, ValueError, OverflowError, OSError):
+                continue
+            ms = kv.get("duration")
+            f = [when, kv.get("host", ""), kv.get("message", ""), kv.get("type", ""), kv.get("return", ""),
+                 f"{ms}ms" if ms else "-", kv.get("server", "-"), kv.get("relay", "-")]
+        if len(f) < 5:
+            continue
+        f += ["-"] * (8 - len(f))  # older versions write fewer columns
+        out.append(dict(time=f[0].strip("[]"), client=f[1], name=f[2], qtype=f[3], result=f[4],
+                        ms=f[5], server=f[6], relay=f[7]))
+    return out
