@@ -2238,6 +2238,7 @@ class Window(Adw.ApplicationWindow):
     def build_queries(self):
         self.q_all, self.q_shown, self.q_type_names = [], None, []
         self.q_stick = self.q_busy = False
+        self.q_pin_id = self.q_frames = 0
         off = Adw.StatusPage(icon_name="system-search-symbolic", title="Query log is off",
                              description="See every name looked up through dnscrypt-proxy and whether it was "
                                          "blocked. Entries are stored as plain text on this computer.")
@@ -2319,6 +2320,23 @@ class Window(Adw.ApplicationWindow):
     def q_to_end(self):
         adj = self.q_scroll.get_vadjustment()
         adj.set_value(adj.get_upper() - adj.get_page_size())
+
+    def q_pin(self):
+        # keep pinning to the end until a few frames have laid out the new rows
+        self.q_frames = 4
+        if self.q_pin_id:
+            return
+
+        def tick(_w, _clock):
+            self.q_to_end()
+            self.q_frames -= 1
+            if self.q_frames > 0:
+                return GLib.SOURCE_CONTINUE
+            self.q_stick = False
+            self.q_pin_id = 0
+            return GLib.SOURCE_REMOVE
+
+        self.q_pin_id = self.q_scroll.add_tick_callback(tick)
 
     def build_summary(self):
         self.q_sum = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=8,
@@ -2485,8 +2503,7 @@ class Window(Adw.ApplicationWindow):
         self.q_shown = shown
         self.q_stick = stick
         if stick:
-            GLib.idle_add(self.q_to_end)
-            after(300, lambda: setattr(self, "q_stick", False))
+            self.q_pin()
 
     def query_row(self, e, today):
         via = "" if e["server"] == "-" else e["server"] + (f" via {e['relay']}" if e["relay"] != "-" else "")
