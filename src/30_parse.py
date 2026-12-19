@@ -113,3 +113,37 @@ def parse_query_log(lines):
         out.append(dict(time=f[0].strip("[]"), client=f[1], name=f[2], qtype=f[3], result=f[4],
                         ms=f[5], server=f[6], relay=f[7]))
     return out
+
+
+def parse_block_log(lines):
+    why = {}
+    for line in lines:
+        f = line.rstrip("\n").split("\t")
+        if f[0].startswith("time:"):
+            kv = dict(p.split(":", 1) for p in f if ":" in p)
+            name, reason = kv.get("qname", ""), kv.get("message", "")
+        elif len(f) >= 4:
+            name, reason = f[2], f[3]
+        else:
+            continue
+        if name:
+            why[name] = reason
+    return why
+
+
+def summarize_queries(entries, top=5):
+    def ranked(counts):
+        return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
+
+    names, blocked, devices, types, speeds = {}, {}, {}, {}, {}
+    for e in entries:
+        names[e["name"]] = names.get(e["name"], 0) + 1
+        devices[e["client"]] = devices.get(e["client"], 0) + 1
+        types[e["qtype"]] = types.get(e["qtype"], 0) + 1
+        if e["result"] in QUERY_BLOCKED:
+            blocked[e["name"]] = blocked.get(e["name"], 0) + 1
+        elif e["result"] in ("PASS", "FORWARD") and e["server"] != "-" and e["ms"][:-2].isdigit():
+            speeds.setdefault(e["server"], []).append(int(e["ms"][:-2]))
+    servers = sorted(((s, sum(v) // len(v), len(v)) for s, v in speeds.items()), key=lambda x: x[1])
+    return dict(domains=ranked(names), blocked=ranked(blocked), devices=ranked(devices),
+                types=ranked(types), servers=servers[:top])
