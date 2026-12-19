@@ -53,6 +53,7 @@ RULES = [
 
 QUERY_LOG_FILE = "/var/log/dnscrypt-proxy/query.log"
 QUERY_TAIL = 2000
+GRANT_READ = 'command -v setfacl >/dev/null 2>&1 && setfacl -m "u:{u}:rx" "{d}" && setfacl -d -m "u:{u}:rx" "{d}"'
 QUERY_ROWS = 300
 QUERY_BLOCKED = {"REJECT", "DROP"}
 QUERY_FAILED = {"SERVFAIL", "NETWORK_ERROR", "SERVER_TIMEOUT", "RESPONSE_ERROR", "PARSE_ERROR", "NOT_READY"}

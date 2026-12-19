@@ -81,6 +81,7 @@ RULES = [
 
 QUERY_LOG_FILE = "/var/log/dnscrypt-proxy/query.log"
 QUERY_TAIL = 2000
+GRANT_READ = 'command -v setfacl >/dev/null 2>&1 && setfacl -m "u:{u}:rx" "{d}" && setfacl -d -m "u:{u}:rx" "{d}"'
 QUERY_ROWS = 300
 QUERY_BLOCKED = {"REJECT", "DROP"}
 QUERY_FAILED = {"SERVFAIL", "NETWORK_ERROR", "SERVER_TIMEOUT", "RESPONSE_ERROR", "PARSE_ERROR", "NOT_READY"}
@@ -1950,7 +1951,7 @@ class Window(Adw.ApplicationWindow):
             return
         self.write_main(text)
 
-    def write_main(self, text, folder=("", "")):
+    def write_main(self, text, folder=("", "", "")):
         try:
             tomllib.loads(text)
         except tomllib.TOMLDecodeError as e:
@@ -2157,14 +2158,26 @@ class Window(Adw.ApplicationWindow):
             self.after_restart()
 
         run(["pkexec", "sh", "-c", script, "sh", self.config_path, SERVICE], done)
-    def priv_write(self, path, text, done, backup, folder=("", "")):
+    def priv_write(self, path, text, done, backup, folder=("", "", "")):
         script = ('f=$1; if [ -n "$4" ]; then install -d -m 755 "$4" && { [ -z "$5" ] || chown "$5" "$4"; } '
-                  '&& { restorecon "$4" 2>/dev/null || true; } || exit 1; fi; '
+                  '&& { restorecon "$4" 2>/dev/null || true; } || exit 1; '
+                  'if [ -n "$6" ]; then ' + GRANT_READ.format(u="$6", d="$4") + ' || true; fi; fi; '
                   'if [ "$2" = 1 ] && [ -e "$f" ]; then cp -f --remove-destination "$f" "$f.bak" || exit 1; fi; '
                   't=$(mktemp "$f.XXXXXX") || exit 1; '
                   'if cat > "$t" && chmod 644 "$t" && mv -f "$t" "$f" && systemctl restart "$3"; '
                   'then :; else rm -f "$t"; exit 1; fi')
         run(["pkexec", "sh", "-c", script, "sh", path, "1" if backup else "0", SERVICE, *folder], done, stdin=text)
+
+    def allow_query_log(self, path):
+        grant = GRANT_READ.format(u="$3", d="$1")
+        script = (f'{grant} && {{ [ ! -e "$2" ] || setfacl -m "u:$3:r" "$2"; }} '
+                  '|| { chmod 755 "$1" && { [ ! -e "$2" ] || chmod 644 "$2"; }; }')
+
+        def done(rc, out):
+            self.toast("You can read the query log now" if rc == 0 else f"Could not change access: {out or 'cancelled'}")
+            self.refresh_queries(True)
+
+        run(["pkexec", "sh", "-c", script, "sh", os.path.dirname(path), path, str(os.getuid())], done)
 
     def build_logs(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -2201,7 +2214,13 @@ class Window(Adw.ApplicationWindow):
         self.q_fix = Gtk.Button(label="Create folder and restart", halign=Gtk.Align.CENTER, visible=False,
                                 css_classes=["pill", "suggested-action"])
         self.q_fix.connect("clicked", lambda _b: self.set_query_log(self.query_log_path()))
-        self.q_empty.set_child(self.q_fix)
+        self.q_allow = Gtk.Button(label="Allow reading", halign=Gtk.Align.CENTER, visible=False,
+                                  css_classes=["pill", "suggested-action"])
+        self.q_allow.connect("clicked", lambda _b: self.allow_query_log(self.query_log_path()))
+        fixes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        fixes.append(self.q_fix)
+        fixes.append(self.q_allow)
+        self.q_empty.set_child(fixes)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         for m in ("top", "bottom", "start", "end"):
@@ -2245,6 +2264,7 @@ class Window(Adw.ApplicationWindow):
     def query_notice(self, title, text):
         self.q_shown = None
         self.q_fix.set_visible(False)
+        self.q_allow.set_visible(False)
         self.q_empty.set_title(title)
         self.q_empty.set_description(GLib.markup_escape_text(text))
         self.q_stack.set_visible_child_name("empty")
@@ -2266,7 +2286,13 @@ class Window(Adw.ApplicationWindow):
         def done(rc, out):
             if path != self.query_log_path():
                 return
-            if rc and os.path.exists(path):
+            if rc and "Permission denied" in out:
+                self.query_notice("The query log is private",
+                                  "Only the service can read it right now. "
+                                  + ("Allow your account to read it?" if "dnscrypt" in os.path.dirname(path)
+                                     else f"Change the access of {path} to read it here."))
+                self.q_allow.set_visible("dnscrypt" in os.path.dirname(path))
+            elif rc and "No such file" not in out:
                 self.query_notice("Cannot read the query log", f"{path}\n{out}")
             elif rc:
                 missing = not os.path.isdir(os.path.dirname(path))
@@ -2344,7 +2370,7 @@ class Window(Adw.ApplicationWindow):
             self.write_main(text)
             return
         run(["systemctl", "show", SERVICE, "-p", "User", "--value"],
-            lambda rc, out: self.write_main(text, (folder, out.strip() if rc == 0 else "")))
+            lambda rc, out: self.write_main(text, (folder, out.strip() if rc == 0 else "", str(os.getuid()))))
 
 
 class App(Adw.Application):

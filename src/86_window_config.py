@@ -82,7 +82,7 @@
             return
         self.write_main(text)
 
-    def write_main(self, text, folder=("", "")):
+    def write_main(self, text, folder=("", "", "")):
         try:
             tomllib.loads(text)
         except tomllib.TOMLDecodeError as e:

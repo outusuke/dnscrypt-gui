@@ -33,7 +33,13 @@
         self.q_fix = Gtk.Button(label="Create folder and restart", halign=Gtk.Align.CENTER, visible=False,
                                 css_classes=["pill", "suggested-action"])
         self.q_fix.connect("clicked", lambda _b: self.set_query_log(self.query_log_path()))
-        self.q_empty.set_child(self.q_fix)
+        self.q_allow = Gtk.Button(label="Allow reading", halign=Gtk.Align.CENTER, visible=False,
+                                  css_classes=["pill", "suggested-action"])
+        self.q_allow.connect("clicked", lambda _b: self.allow_query_log(self.query_log_path()))
+        fixes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        fixes.append(self.q_fix)
+        fixes.append(self.q_allow)
+        self.q_empty.set_child(fixes)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         for m in ("top", "bottom", "start", "end"):
@@ -77,6 +83,7 @@
     def query_notice(self, title, text):
         self.q_shown = None
         self.q_fix.set_visible(False)
+        self.q_allow.set_visible(False)
         self.q_empty.set_title(title)
         self.q_empty.set_description(GLib.markup_escape_text(text))
         self.q_stack.set_visible_child_name("empty")
@@ -98,7 +105,13 @@
         def done(rc, out):
             if path != self.query_log_path():
                 return
-            if rc and os.path.exists(path):
+            if rc and "Permission denied" in out:
+                self.query_notice("The query log is private",
+                                  "Only the service can read it right now. "
+                                  + ("Allow your account to read it?" if "dnscrypt" in os.path.dirname(path)
+                                     else f"Change the access of {path} to read it here."))
+                self.q_allow.set_visible("dnscrypt" in os.path.dirname(path))
+            elif rc and "No such file" not in out:
                 self.query_notice("Cannot read the query log", f"{path}\n{out}")
             elif rc:
                 missing = not os.path.isdir(os.path.dirname(path))
@@ -176,4 +189,4 @@
             self.write_main(text)
             return
         run(["systemctl", "show", SERVICE, "-p", "User", "--value"],
-            lambda rc, out: self.write_main(text, (folder, out.strip() if rc == 0 else "")))
+            lambda rc, out: self.write_main(text, (folder, out.strip() if rc == 0 else "", str(os.getuid()))))
