@@ -30,6 +30,10 @@
         turn_on.connect("clicked", lambda _b: self.confirm_query_log())
         off.set_child(turn_on)
         self.q_empty = Adw.StatusPage(icon_name="system-search-symbolic")
+        self.q_fix = Gtk.Button(label="Create folder and restart", halign=Gtk.Align.CENTER, visible=False,
+                                css_classes=["pill", "suggested-action"])
+        self.q_fix.connect("clicked", lambda _b: self.set_query_log(self.query_log_path()))
+        self.q_empty.set_child(self.q_fix)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         for m in ("top", "bottom", "start", "end"):
@@ -72,6 +76,7 @@
 
     def query_notice(self, title, text):
         self.q_shown = None
+        self.q_fix.set_visible(False)
         self.q_empty.set_title(title)
         self.q_empty.set_description(GLib.markup_escape_text(text))
         self.q_stack.set_visible_child_name("empty")
@@ -96,9 +101,13 @@
             if rc and os.path.exists(path):
                 self.query_notice("Cannot read the query log", f"{path}\n{out}")
             elif rc:
+                missing = not os.path.isdir(os.path.dirname(path))
                 self.query_notice("Waiting for the first query",
-                                  f"{path} does not exist yet. If it never appears, the service may not be "
-                                  "allowed to write to that folder; the Service log should say why.")
+                                  f"{path} does not exist yet. "
+                                  + ("Its folder is missing, so the service cannot create it." if missing else
+                                     "If it never appears, the service may not be allowed to write there; "
+                                     "the Service log should say why."))
+                self.q_fix.set_visible(missing)
             else:
                 self.q_all = parse_query_log(out.splitlines())[::-1]
                 self.show_queries()
@@ -157,7 +166,14 @@
     def set_query_log(self, path):
         if self.apply_btn.get_visible():
             self.toast("Apply or revert your other changes first")
-        elif not self.config_text.strip():
+            return
+        if not self.config_text.strip():
             self.toast("The config is not loaded; pick the file on the Advanced page")
-        else:
-            self.write_main(set_section_key(self.config_text, "query_log", "file", quote(path)))
+            return
+        text = set_section_key(self.config_text, "query_log", "file", quote(path))
+        folder = os.path.dirname(path)
+        if not path or os.path.isdir(folder):
+            self.write_main(text)
+            return
+        run(["systemctl", "show", SERVICE, "-p", "User", "--value"],
+            lambda rc, out: self.write_main(text, (folder, out.strip() if rc == 0 else "")))

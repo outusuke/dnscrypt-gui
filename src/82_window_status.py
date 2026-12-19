@@ -32,6 +32,10 @@
         info.add(self.boot_row)
         self.listen_row = Adw.ActionRow(title="Listening on", css_classes=["property"])
         self.sys_row = Adw.ActionRow(title="System DNS", css_classes=["property"])
+        self.sys_fix = Gtk.Button(label="Fix", valign=Gtk.Align.CENTER, visible=False, css_classes=["flat"],
+                                  tooltip_text="Stop other connections from overriding dnscrypt-proxy")
+        self.sys_fix.connect("clicked", lambda _b: self.confirm_system_dns())
+        self.sys_row.add_suffix(self.sys_fix)
         self.servers_row = Adw.ActionRow(title="Resolvers", css_classes=["property"])
         self.version_row = Adw.ActionRow(title="Version", css_classes=["property"])
         for r in (self.listen_row, self.sys_row, self.servers_row, self.version_row):
@@ -84,6 +88,7 @@
         self.hijack = [x for x in secs if x["link"] and x["servers"] and not mine(x["servers"])
                        and (x["default"] or "~." in x["domains"])]
         self.resolved_ok = True
+        self.dns_via = via
         self.dns_local = via and not self.hijack
         if self.dns_local:
             text = "Routed through dnscrypt-proxy"
@@ -96,7 +101,8 @@
         self.update_dns_buttons()
 
     def update_dns_buttons(self):
-        self.use_btn.set_visible(self.resolved_ok and self.active and not self.dns_local)
+        self.use_btn.set_visible(self.resolved_ok and self.active and not self.dns_via)
+        self.sys_fix.set_visible(self.resolved_ok and self.active and self.dns_via and not self.dns_local)
         self.undo_btn.set_visible(os.path.exists(DNS_DROPIN))
 
     def system_dns_target(self):
@@ -159,6 +165,7 @@
             self.status_page.set_title("Running")
             self.status_page.set_description(
                 f"Encrypting DNS queries on {listen}" if self.dns_local
+                else f"Running on {listen}" if self.dns_via
                 else f"Running on {listen}, but system DNS may not be pointed at it, "
                      "so some queries could bypass it")
             self.conflict = None
@@ -231,7 +238,7 @@
         self.boot_row.set_active(out == "enabled")
         self.boot_row.handler_unblock(self.boot_handler)
     def system_dns(self):
-        self.dns_local = True  # unknown or empty shouldn't trigger the warning
+        self.dns_local = self.dns_via = True  # unknown or empty shouldn't trigger the warning
         try:
             with open("/etc/resolv.conf") as f:
                 ns = [l.split()[1] for l in f if l.startswith("nameserver") and len(l.split()) > 1]
@@ -242,7 +249,7 @@
         if ns == ["127.0.0.53"] and shutil.which("resolvectl"):
             return None
         local = any(n in ("127.0.0.1", "::1") for n in ns)
-        self.dns_local = local
+        self.dns_local = self.dns_via = local
         return f"{', '.join(ns)} — " + ("local resolver" if local else "may not be using dnscrypt-proxy")
 
     def listen_target(self):

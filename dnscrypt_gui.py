@@ -925,6 +925,10 @@ class Window(Adw.ApplicationWindow):
         info.add(self.boot_row)
         self.listen_row = Adw.ActionRow(title="Listening on", css_classes=["property"])
         self.sys_row = Adw.ActionRow(title="System DNS", css_classes=["property"])
+        self.sys_fix = Gtk.Button(label="Fix", valign=Gtk.Align.CENTER, visible=False, css_classes=["flat"],
+                                  tooltip_text="Stop other connections from overriding dnscrypt-proxy")
+        self.sys_fix.connect("clicked", lambda _b: self.confirm_system_dns())
+        self.sys_row.add_suffix(self.sys_fix)
         self.servers_row = Adw.ActionRow(title="Resolvers", css_classes=["property"])
         self.version_row = Adw.ActionRow(title="Version", css_classes=["property"])
         for r in (self.listen_row, self.sys_row, self.servers_row, self.version_row):
@@ -977,6 +981,7 @@ class Window(Adw.ApplicationWindow):
         self.hijack = [x for x in secs if x["link"] and x["servers"] and not mine(x["servers"])
                        and (x["default"] or "~." in x["domains"])]
         self.resolved_ok = True
+        self.dns_via = via
         self.dns_local = via and not self.hijack
         if self.dns_local:
             text = "Routed through dnscrypt-proxy"
@@ -989,7 +994,8 @@ class Window(Adw.ApplicationWindow):
         self.update_dns_buttons()
 
     def update_dns_buttons(self):
-        self.use_btn.set_visible(self.resolved_ok and self.active and not self.dns_local)
+        self.use_btn.set_visible(self.resolved_ok and self.active and not self.dns_via)
+        self.sys_fix.set_visible(self.resolved_ok and self.active and self.dns_via and not self.dns_local)
         self.undo_btn.set_visible(os.path.exists(DNS_DROPIN))
 
     def system_dns_target(self):
@@ -1052,6 +1058,7 @@ class Window(Adw.ApplicationWindow):
             self.status_page.set_title("Running")
             self.status_page.set_description(
                 f"Encrypting DNS queries on {listen}" if self.dns_local
+                else f"Running on {listen}" if self.dns_via
                 else f"Running on {listen}, but system DNS may not be pointed at it, "
                      "so some queries could bypass it")
             self.conflict = None
@@ -1124,7 +1131,7 @@ class Window(Adw.ApplicationWindow):
         self.boot_row.set_active(out == "enabled")
         self.boot_row.handler_unblock(self.boot_handler)
     def system_dns(self):
-        self.dns_local = True  # unknown or empty shouldn't trigger the warning
+        self.dns_local = self.dns_via = True  # unknown or empty shouldn't trigger the warning
         try:
             with open("/etc/resolv.conf") as f:
                 ns = [l.split()[1] for l in f if l.startswith("nameserver") and len(l.split()) > 1]
@@ -1135,7 +1142,7 @@ class Window(Adw.ApplicationWindow):
         if ns == ["127.0.0.53"] and shutil.which("resolvectl"):
             return None
         local = any(n in ("127.0.0.1", "::1") for n in ns)
-        self.dns_local = local
+        self.dns_local = self.dns_via = local
         return f"{', '.join(ns)} — " + ("local resolver" if local else "may not be using dnscrypt-proxy")
 
     def listen_target(self):
@@ -1943,7 +1950,7 @@ class Window(Adw.ApplicationWindow):
             return
         self.write_main(text)
 
-    def write_main(self, text):
+    def write_main(self, text, folder=("", "")):
         try:
             tomllib.loads(text)
         except tomllib.TOMLDecodeError as e:
@@ -1963,7 +1970,7 @@ class Window(Adw.ApplicationWindow):
 
         def save():
             self.apply_btn.set_sensitive(False)
-            self.priv_write(self.config_path, text, done, backup=True)
+            self.priv_write(self.config_path, text, done, backup=text != self.config_text, folder=folder)
 
         self.check_config(text, save)
 
@@ -2150,12 +2157,14 @@ class Window(Adw.ApplicationWindow):
             self.after_restart()
 
         run(["pkexec", "sh", "-c", script, "sh", self.config_path, SERVICE], done)
-    def priv_write(self, path, text, done, backup):
-        script = ('f=$1; if [ "$2" = 1 ] && [ -e "$f" ]; then cp -f --remove-destination "$f" "$f.bak" || exit 1; fi; '
+    def priv_write(self, path, text, done, backup, folder=("", "")):
+        script = ('f=$1; if [ -n "$4" ]; then install -d -m 755 "$4" && { [ -z "$5" ] || chown "$5" "$4"; } '
+                  '&& { restorecon "$4" 2>/dev/null || true; } || exit 1; fi; '
+                  'if [ "$2" = 1 ] && [ -e "$f" ]; then cp -f --remove-destination "$f" "$f.bak" || exit 1; fi; '
                   't=$(mktemp "$f.XXXXXX") || exit 1; '
                   'if cat > "$t" && chmod 644 "$t" && mv -f "$t" "$f" && systemctl restart "$3"; '
                   'then :; else rm -f "$t"; exit 1; fi')
-        run(["pkexec", "sh", "-c", script, "sh", path, "1" if backup else "0", SERVICE], done, stdin=text)
+        run(["pkexec", "sh", "-c", script, "sh", path, "1" if backup else "0", SERVICE, *folder], done, stdin=text)
 
     def build_logs(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -2189,6 +2198,10 @@ class Window(Adw.ApplicationWindow):
         turn_on.connect("clicked", lambda _b: self.confirm_query_log())
         off.set_child(turn_on)
         self.q_empty = Adw.StatusPage(icon_name="system-search-symbolic")
+        self.q_fix = Gtk.Button(label="Create folder and restart", halign=Gtk.Align.CENTER, visible=False,
+                                css_classes=["pill", "suggested-action"])
+        self.q_fix.connect("clicked", lambda _b: self.set_query_log(self.query_log_path()))
+        self.q_empty.set_child(self.q_fix)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         for m in ("top", "bottom", "start", "end"):
@@ -2231,6 +2244,7 @@ class Window(Adw.ApplicationWindow):
 
     def query_notice(self, title, text):
         self.q_shown = None
+        self.q_fix.set_visible(False)
         self.q_empty.set_title(title)
         self.q_empty.set_description(GLib.markup_escape_text(text))
         self.q_stack.set_visible_child_name("empty")
@@ -2255,9 +2269,13 @@ class Window(Adw.ApplicationWindow):
             if rc and os.path.exists(path):
                 self.query_notice("Cannot read the query log", f"{path}\n{out}")
             elif rc:
+                missing = not os.path.isdir(os.path.dirname(path))
                 self.query_notice("Waiting for the first query",
-                                  f"{path} does not exist yet. If it never appears, the service may not be "
-                                  "allowed to write to that folder; the Service log should say why.")
+                                  f"{path} does not exist yet. "
+                                  + ("Its folder is missing, so the service cannot create it." if missing else
+                                     "If it never appears, the service may not be allowed to write there; "
+                                     "the Service log should say why."))
+                self.q_fix.set_visible(missing)
             else:
                 self.q_all = parse_query_log(out.splitlines())[::-1]
                 self.show_queries()
@@ -2316,10 +2334,17 @@ class Window(Adw.ApplicationWindow):
     def set_query_log(self, path):
         if self.apply_btn.get_visible():
             self.toast("Apply or revert your other changes first")
-        elif not self.config_text.strip():
+            return
+        if not self.config_text.strip():
             self.toast("The config is not loaded; pick the file on the Advanced page")
-        else:
-            self.write_main(set_section_key(self.config_text, "query_log", "file", quote(path)))
+            return
+        text = set_section_key(self.config_text, "query_log", "file", quote(path))
+        folder = os.path.dirname(path)
+        if not path or os.path.isdir(folder):
+            self.write_main(text)
+            return
+        run(["systemctl", "show", SERVICE, "-p", "User", "--value"],
+            lambda rc, out: self.write_main(text, (folder, out.strip() if rc == 0 else "")))
 
 
 class App(Adw.Application):

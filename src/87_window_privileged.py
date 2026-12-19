@@ -112,9 +112,11 @@
             self.after_restart()
 
         run(["pkexec", "sh", "-c", script, "sh", self.config_path, SERVICE], done)
-    def priv_write(self, path, text, done, backup):
-        script = ('f=$1; if [ "$2" = 1 ] && [ -e "$f" ]; then cp -f --remove-destination "$f" "$f.bak" || exit 1; fi; '
+    def priv_write(self, path, text, done, backup, folder=("", "")):
+        script = ('f=$1; if [ -n "$4" ]; then install -d -m 755 "$4" && { [ -z "$5" ] || chown "$5" "$4"; } '
+                  '&& { restorecon "$4" 2>/dev/null || true; } || exit 1; fi; '
+                  'if [ "$2" = 1 ] && [ -e "$f" ]; then cp -f --remove-destination "$f" "$f.bak" || exit 1; fi; '
                   't=$(mktemp "$f.XXXXXX") || exit 1; '
                   'if cat > "$t" && chmod 644 "$t" && mv -f "$t" "$f" && systemctl restart "$3"; '
                   'then :; else rm -f "$t"; exit 1; fi')
-        run(["pkexec", "sh", "-c", script, "sh", path, "1" if backup else "0", SERVICE], done, stdin=text)
+        run(["pkexec", "sh", "-c", script, "sh", path, "1" if backup else "0", SERVICE, *folder], done, stdin=text)

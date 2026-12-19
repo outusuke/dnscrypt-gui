@@ -82,7 +82,7 @@
             return
         self.write_main(text)
 
-    def write_main(self, text):
+    def write_main(self, text, folder=("", "")):
         try:
             tomllib.loads(text)
         except tomllib.TOMLDecodeError as e:
@@ -102,7 +102,7 @@
 
         def save():
             self.apply_btn.set_sensitive(False)
-            self.priv_write(self.config_path, text, done, backup=True)
+            self.priv_write(self.config_path, text, done, backup=text != self.config_text, folder=folder)
 
         self.check_config(text, save)
 
